@@ -172,7 +172,7 @@ def packet_capture_thread(interface=None):
         state["capture_active"] = True
 
         active_flows = {}
-        FLOW_TIMEOUT = 5  # seconds — shorter timeout for real-time feel
+        FLOW_TIMEOUT = 1.0  # seconds — shorter timeout for real-time feel
 
         def process_packet(pkt):
             try:
@@ -180,6 +180,12 @@ def packet_capture_thread(interface=None):
                     return
 
                 ip = pkt[IP]
+                # Filter Noise: Multicast, Broadcast, and Link-Local
+                if ip.dst.startswith(("224.", "239.", "169.254.")):
+                    return
+                if ip.dst == "255.255.255.255": 
+                    return
+
                 src_ip = ip.src
                 dst_ip = ip.dst
                 protocol = "OTHER"
@@ -331,6 +337,7 @@ async def process_flow_queue():
 
             flow = {
                 "flow_id": str(uuid.uuid4()),
+                # Use current UTC time to ensure real-time display on dashboard
                 "timestamp": datetime.utcnow().isoformat(),
                 "src_ip": flow_data["src_ip"],
                 "dst_ip": flow_data["dst_ip"],

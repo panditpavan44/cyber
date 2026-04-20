@@ -1,8 +1,12 @@
 import FlowVisualizer from '../components/FlowVisualizer'
 import LiveDashboard from '../components/LiveDashboard'
+import FlowFilter from '../components/FlowFilter'
 import { Activity } from 'lucide-react'
+import { useState } from 'react'
 
 export default function FlowsPage() {
+  const [protocol, setProtocol] = useState('all')
+
   return (
     <div className="space-y-6">
       <div>
@@ -12,8 +16,9 @@ export default function FlowsPage() {
         </h1>
         <p className="text-sm text-slate-400 mt-1">Monitor and visualize network traffic</p>
       </div>
-      <FlowVisualizer />
-      <LiveDashboard />
+      <FlowFilter protocol={protocol} setProtocol={setProtocol} />
+      <FlowVisualizer protocol={protocol} />
+      <LiveDashboard protocol={protocol} />
     </div>
   )
 }

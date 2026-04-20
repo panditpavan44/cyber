@@ -82,3 +82,6 @@ settings = Settings()
 settings.MODELS_DIR.mkdir(parents=True, exist_ok=True)
 settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
 settings.DATASET_DIR.mkdir(parents=True, exist_ok=True)
+
+# Install motor package
+os.system("pip install motor")

@@ -32,6 +32,35 @@ class PacketCapture:
 
     def _process_packet(self, pkt):
         """Callback for each captured packet."""
+        if pkt.haslayer("ARP"):
+            arp = pkt["ARP"]
+            src_ip = arp.psrc
+            dst_ip = arp.pdst
+            proto = 2054 # ARP EtherType
+            length = len(pkt)
+            ts = float(pkt.time)
+            header_size = 28 # ARP packet size
+            src_port = 0
+            dst_port = 0
+            flags = {}
+            win = 0
+            
+            self.packet_count += 1
+            if self.flow_builder:
+                self.flow_builder.add_packet(
+                    src_ip=src_ip,
+                    dst_ip=dst_ip,
+                    src_port=src_port,
+                    dst_port=dst_port,
+                    protocol=proto,
+                    length=length,
+                    header_size=header_size,
+                    timestamp=ts,
+                    flags=flags,
+                    window_size=win,
+                )
+            return
+
         if not pkt.haslayer(IP):
             return
 
@@ -63,13 +92,24 @@ class PacketCapture:
                 "URG": bool(f & 0x20),
             }
             header_size += tcp.dataofs * 4
-            # TLS detection: port 443 or payload starts with 0x16/0x17
+            # TLS detection: port 443 (HTTPS) or payload starts with 0x16/0x17
             if dst_port == 443 or src_port == 443:
                 self.encrypted_count += 1
+            # HTTP uses port 80
+            elif dst_port == 80 or src_port == 80:
+                pass  # We can capture HTTP specifics here if needed
         elif pkt.haslayer(UDP):
             udp = pkt[UDP]
             src_port = udp.sport
             dst_port = udp.dport
+            header_size += 8
+            # Simple check for QUIC (often UDP 443) or DTLS (often UDP 443)
+            if dst_port == 443 or src_port == 443:
+                self.encrypted_count += 1
+        elif pkt.haslayer("ICMP"):
+            # ICMP (ping) packets don't have ports
+            src_port = 0
+            dst_port = 0
             header_size += 8
 
         self.packet_count += 1

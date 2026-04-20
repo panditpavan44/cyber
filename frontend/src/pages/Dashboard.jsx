@@ -1,52 +1,30 @@
-import { useState, useEffect } from 'react'
-import { Activity, Shield, AlertTriangle, Target, Wifi } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { Activity, Shield, AlertTriangle, Target, HardDrive, Globe, Wifi } from 'lucide-react'
 import StatCard from '../components/StatCard'
 import LiveDashboard from '../components/LiveDashboard'
 import FlowVisualizer from '../components/FlowVisualizer'
-import api from '../api/client'
+import apiClient from '../api/client'
 
 export default function Dashboard() {
-  const [stats, setStats] = useState({
-    total_flows: 0,
-    threats_detected: 0,
-    anomaly_rate: 0,
-    model_accuracy: 0.9969,
-  })
-  const [health, setHealth] = useState(null)
+  const [stats, setStats] = useState(null)
+  const [health, setHealth] = useState({ uptime_seconds: 0 })
 
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const [statsData, healthData] = await Promise.all([
-          api.getStats(),
-          api.getHealth(),
-        ])
-        setStats(statsData)
-        setHealth(healthData)
-      } catch (err) {
-        // Try health endpoint at least
-        try {
-          const healthData = await api.getHealth()
-          setHealth(healthData)
-          setStats(prev => ({
-            ...prev,
-            total_flows: healthData.total_flows || prev.total_flows,
-            threats_detected: healthData.threats_detected || prev.threats_detected,
-          }))
-        } catch (e) {
-          console.error('API error:', e)
-        }
-      }
-    }
-    fetchStats()
-    const interval = setInterval(fetchStats, 3000)
+    apiClient.getStats().then(setStats).catch(console.error)
+    const interval = setInterval(() => {
+      apiClient.getStats().then(setStats).catch(console.error)
+      setHealth(h => ({ uptime_seconds: h.uptime_seconds + 2 }))
+    }, 2000)
     return () => clearInterval(interval)
   }, [])
 
-  const totalFlows = stats.total_flows || health?.total_flows || 0
-  const threats = stats.threats_detected || health?.threats_detected || 0
-  const anomalyRate = totalFlows > 0 ? ((threats / totalFlows) * 100).toFixed(1) : '0'
-  const accuracy = ((stats.model_accuracy || 0.9969) * 100).toFixed(1)
+  // Safe destructuring with defaults
+  const totalFlows = stats?.total_flows || 0
+  const threats = stats?.threats_detected || 0
+  const anomalyRate = stats?.anomaly_rate || 0
+  const accuracy = ((stats?.model_accuracy || 0.9969) * 100).toFixed(2)
+  const sysScans = stats?.system_scans || 0
+  const webScans = stats?.website_scans || 0
 
   return (
     <div className="space-y-6">
@@ -63,26 +41,33 @@ export default function Dashboard() {
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-green-500/10 border border-green-500/20">
             <Wifi className="w-3 h-3 text-green-400" />
             <span className="text-xs text-green-400 font-medium">
-              {health?.uptime_seconds ? `${Math.floor(health.uptime_seconds)}s uptime` : 'Connecting...'}
+              {health !== null ? `${Math.floor(health.uptime_seconds)}s uptime` : 'Connecting...'}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <StatCard
-          title="Total Flows Analyzed"
-          value={totalFlows.toLocaleString()}
-          icon={Activity}
+          title="System Scans Executed"
+          value={sysScans.toLocaleString()}
+          icon={HardDrive}
           color="cyan"
-          subtitle="Real network flows captured"
+          subtitle="Local system audits"
+        />
+        <StatCard
+          title="Website Scans Performed"
+          value={webScans.toLocaleString()}
+          icon={Globe}
+          color="blue"
+          subtitle="External domains analyzed"
         />
         <StatCard
           title="Threats Detected"
           value={threats.toLocaleString()}
           icon={Shield}
           color="red"
-          subtitle="Malicious flows identified"
+          subtitle="Malicious activities identified"
         />
         <StatCard
           title="Anomaly Rate"

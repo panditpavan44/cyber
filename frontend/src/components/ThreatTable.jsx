@@ -11,7 +11,8 @@ export default function ThreatTable() {
   const fetchThreats = async () => {
     try {
       const data = await api.getThreats(50, filter)
-      setThreats(data.threats || [])
+      const sortedThreats = (data.threats || []).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+      setThreats(sortedThreats)
       setTotal(data.total || 0)
     } catch (err) {
       console.error('Failed to fetch threats:', err)
@@ -22,7 +23,7 @@ export default function ThreatTable() {
 
   useEffect(() => {
     fetchThreats()
-    const interval = setInterval(fetchThreats, 5000)
+    const interval = setInterval(fetchThreats, 2000)
     return () => clearInterval(interval)
   }, [filter])
 

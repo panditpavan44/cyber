@@ -2,10 +2,25 @@
 CIPHER-FLOW ANALYTICS — API Routes
 """
 import numpy as np
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, Request, Query, BackgroundTasks, File, UploadFile, Depends
 from datetime import datetime, timedelta
+import os
+import shutil
+import tempfile
+from contextlib import asynccontextmanager
+import collections
+from pydantic import BaseModel
+
+from web_scanner import analyze_website
+from system_scanner import scan_system
+from app_scanner import scan_installed_apps
+from pcap_analyzer import analyze_pcap_file
 
 router = APIRouter()
+
+
+class URLPayload(BaseModel):
+    url: str
 
 
 def get_state(request: Request):
@@ -36,12 +51,16 @@ async def get_stats(request: Request):
     # Use in-memory counts as fallback
     total = s["total_flows"]
     threats = s["threats_detected"]
+    sys_scans_count = 0
+    web_scans_count = 0
     categories = {}
 
     if db is not None:
         try:
             total = await db["flows"].count_documents({})
             threats = await db["flows"].count_documents({"is_threat": True})
+            sys_scans_count = await db["system_scans"].count_documents({})
+            web_scans_count = await db["website_scans"].count_documents({})
 
             # Get threat categories
             pipeline = [
@@ -65,6 +84,8 @@ async def get_stats(request: Request):
         "flows_per_minute": round(total / max(1, (datetime.utcnow() - s["start_time"]).total_seconds() / 60), 1) if s["start_time"] else 0,
         "threat_categories": categories,
         "model_accuracy": model_acc,
+        "system_scans": sys_scans_count,
+        "website_scans": web_scans_count,
     }
 
 
@@ -94,20 +115,146 @@ async def get_threats(
 
 
 @router.get("/flows")
-async def get_flows(request: Request, limit: int = Query(100, ge=1, le=500)):
+async def get_flows(
+    request: Request, 
+    limit: int = Query(100, ge=1, le=500),
+    protocol: str = Query(None)
+):
     s = get_state(request)
     db = s["db"]
     if db is None:
         return {"flows": [], "total": 0}
 
     try:
-        cursor = db["flows"].find({}, {"_id": 0}).sort("timestamp", -1).limit(limit)
+        query = {}
+        if protocol and protocol != "all":
+            if protocol.lower() == "tcp":
+                query["protocol"] = "TCP"
+            elif protocol.lower() == "udp":
+                query["protocol"] = "UDP"
+            elif protocol.lower() == "icmp":
+                query["protocol"] = "ICMP"
+            elif protocol.lower() == "arp":
+                query["protocol"] = "ARP"
+            else:
+                query["protocol"] = "UNKNOWN"
+
+        cursor = db["flows"].find(query, {"_id": 0}).sort("timestamp", -1).limit(limit)
         flows = await cursor.to_list(length=limit)
-        total = await db["flows"].count_documents({})
+        total = await db["flows"].count_documents(query)
         return {"flows": flows, "total": total}
     except Exception as e:
         print(f"Flows error: {e}")
         return {"flows": [], "total": 0}
+
+
+@router.post("/scan/website")
+async def scan_website(payload: URLPayload, background_tasks: BackgroundTasks, request: Request):
+    url = payload.url
+    s = get_state(request)
+    db = s["db"]
+
+    # We cannot use `await db...` directly inside run_and_save without defining it appropriately,
+    # and we also need to return something the frontend expects (like an id or domain).
+    import urllib.parse
+    parsed = urllib.parse.urlparse(url if "://" in url else f"https://{url}")
+    hostname = parsed.netloc or parsed.path
+
+    async def run_and_save():
+        try:
+            result = analyze_website(url)
+            if db is not None:
+                # Motor's insert_one needs await
+                await db["website_scans"].insert_one(result)
+        except Exception as e:
+            print(f"Error in background website scan: {e}")
+
+    background_tasks.add_task(run_and_save)
+    return {"message": "Website scan initiated in the background.", "hostname": hostname}
+
+
+@router.post("/scan/system")
+async def execute_system_scan(request: Request):
+    try:
+        results = scan_system()
+        db = get_state(request)["db"]
+        if db is not None:
+            await db.system_scans.insert_one(results)
+        
+        # Ensure objectid is string serializable
+        if "_id" in results:
+            results["_id"] = str(results["_id"])
+            
+        return results
+    except Exception as e:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/system/scan")
+async def local_system_scan():
+    return scan_system()
+
+
+@router.post("/system/apps")
+async def scan_apps():
+    return scan_installed_apps()
+
+
+@router.post("/pcap/analyze")
+async def upload_pcap(request: Request, background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+    from fastapi import HTTPException
+    if not file.filename.endswith(('.pcap', '.pcapng')):
+        raise HTTPException(status_code=400, detail="Only .pcap and .pcapng files are allowed.")
+        
+    try:
+        # Save temp file
+        temp_dir = tempfile.mkdtemp()
+        temp_file_path = os.path.join(temp_dir, file.filename)
+        
+        with open(temp_file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+            
+        # Analyze
+        results = analyze_pcap_file(temp_file_path)
+        
+        # Cleanup
+        os.remove(temp_file_path)
+        os.rmdir(temp_dir)
+        
+        # Save results to db
+        db = get_state(request)["db"]
+        results["analyzed_at"] = datetime.utcnow().isoformat()
+        results["filename"] = file.filename
+        if db is not None:
+             await db.pcap_analysis.insert_one(results)
+        
+        if "_id" in results:
+            results["_id"] = str(results["_id"])
+            
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/scan/website/results/{hostname}")
+async def get_website_scan_results(hostname: str, request: Request):
+    try:
+        db = get_state(request)["db"]
+        if db is None:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=503, detail="Database not connected")
+            
+        doc = await db["website_scans"].find_one({"hostname": hostname})
+        if not doc:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Scan result not found or not finished yet")
+            
+        if "_id" in doc:
+            doc["_id"] = str(doc["_id"])
+        return doc
+    except Exception as e:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/alerts")

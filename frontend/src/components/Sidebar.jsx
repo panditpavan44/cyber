@@ -1,12 +1,14 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Shield, Activity, BarChart3, Bell } from 'lucide-react'
+import { LayoutDashboard, Shield, Activity, FileSearch, Server, Globe, Search, Package, Bell, Filter, HardDrive, UploadCloud } from 'lucide-react'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/threats', icon: Shield, label: 'Threats' },
-  { path: '/flows', icon: Activity, label: 'Flows' },
-  { path: '/analytics', icon: BarChart3, label: 'Analytics' },
   { path: '/alerts', icon: Bell, label: 'Alerts' },
+  { path: '/filters', icon: Filter, label: 'Filters' },
+  { path: '/sysscan', icon: HardDrive, label: 'System Scan' },
+  { path: '/webscan', icon: Globe, label: 'Website Scan' },
+  { path: '/pcap', icon: UploadCloud, label: 'PCAP Analysis' },
+  { path: '/app-scan', icon: Package, label: 'App Scan' },
 ]
 
 export default function Sidebar() {

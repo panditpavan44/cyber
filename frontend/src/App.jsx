@@ -1,10 +1,15 @@
-import { Routes, Route } from 'react-router-dom'
-import Layout from './components/Layout'
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
+import FiltersPage from './pages/FiltersPage'
+import WebScanPage from './pages/WebScanPage'
+import SysScanPage from './pages/SysScanPage'
+import PcapPage from './pages/PcapPage'
+import AlertsPage from './pages/AlertsPage'
 import ThreatsPage from './pages/ThreatsPage'
 import FlowsPage from './pages/FlowsPage'
 import AnalyticsPage from './pages/AnalyticsPage'
-import AlertsPage from './pages/AlertsPage'
+import Layout from './components/Layout'
+import AppScanPage from './pages/AppScanPage'
 
 function App() {
   return (
@@ -15,6 +20,13 @@ function App() {
         <Route path="flows" element={<FlowsPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="alerts" element={<AlertsPage />} />
+        <Route path="filters" element={<FiltersPage />} />
+        <Route path="webscan" element={<WebScanPage />} />
+        <Route path="sysscan" element={<SysScanPage />} />
+        <Route path="pcap" element={<PcapPage />} />
+        <Route path="app-scan" element={<AppScanPage />} />
+        
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   )

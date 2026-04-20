@@ -28,11 +28,13 @@ class ConnectionManager:
         for conn in self.active_connections:
             try:
                 await conn.send_json(data)
-            except Exception:
+            except Exception as e:
+                # Log only important errors, ignore normal disconnects during broadcast
+                logger.debug(f"Failed to send to client: {e}")
                 disconnected.append(conn)
+        
         for conn in disconnected:
-            if conn in self.active_connections:
-                self.active_connections.remove(conn)
+            self.disconnect(conn)
 
 
 manager = ConnectionManager()
@@ -43,8 +45,11 @@ async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)
     try:
         while True:
+            # Keep the connection alive
             await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket)
-    except Exception:
+    except Exception as e:
+        logger.error(f"WebSocket Error: {e}")
+        # Only try to disconnect if not already closed
         manager.disconnect(websocket)
